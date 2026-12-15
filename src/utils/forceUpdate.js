@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 
 // Bump these with android/app/build.gradle `versionCode` and iOS `CURRENT_PROJECT_VERSION`
 // on every release. The store's min_*_version row in app_config is compared against them.
-export const APP_BUILD = Platform.select({ android: 22, ios: 19, default: 0 });
+export const APP_BUILD = Platform.select({ android: 23, ios: 23, default: 0 });
 
 const STORE_URLS = {
   android: 'https://play.google.com/store/apps/details?id=com.connectiqo.app',

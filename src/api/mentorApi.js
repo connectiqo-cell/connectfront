@@ -169,7 +169,13 @@ export const mentorApi = {
           )
         `)
         .or(mentorNotFrozenOrFilter())
-        .order('category', { ascending: true })
+        // category DESCENDING, not ascending: an empty string sorts lowest, so
+        // descending pushes every mentor with no category set (hundreds of them
+        // - more than this 300-row cap) to the end instead of the front. With
+        // ascending order those profile-incomplete mentors filled the whole cap
+        // before a single real category (e.g. 'Content & Media') was fetched,
+        // so every bucket came back empty except 'Other'.
+        .order('category', { ascending: false })
         .order('rating', { ascending: false })
         .limit(300);
 

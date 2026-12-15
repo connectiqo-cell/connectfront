@@ -23,7 +23,15 @@ import { useAuth } from '../../hooks/useAuth';
 import { bookingApi } from '../../api/bookingApi';
 import { videoApi } from '../../api/videoApi';
 import { paymentApi } from '../../api/paymentApi';
+import { collabHubApi } from '../../api/collabHubApi';
+import { earningsApi } from '../../api/earningsApi';
 import { SCREEN_NAMES } from '../../navigators/screenNames';
+import {
+  PAID_STATUSES,
+  TX_TYPE,
+  buildReceipt,
+  normalizeTransactions,
+} from '../../utils/transactionHistory';
 
 function getStatusConfigMap(theme) {
   const C = theme.colors;
@@ -44,22 +52,14 @@ function statusConfig(status, theme) {
   return map[status] || { label: status, color: C.text.muted, bg: C.surface.accentViolet };
 }
 
-const TX_TYPE = {
-  SESSION_EARNED: 'session_earned',
-  SESSION_PAID: 'session_paid',
-  SUBSCRIPTION: 'subscription',
-};
-
 const TYPE_FILTERS = [
   { key: 'all', label: 'All' },
   { key: TX_TYPE.SESSION_EARNED, label: 'Earnings' },
   { key: TX_TYPE.SESSION_PAID, label: 'Payments' },
   { key: TX_TYPE.SUBSCRIPTION, label: 'Subscriptions' },
+  { key: TX_TYPE.OWNERSHIP, label: 'CollabHub' },
+  { key: TX_TYPE.LIBRARY_SALE, label: 'Library sales' },
 ];
-
-// Statuses where money actually changed hands, so a receipt is truthful.
-// 'expired' belongs here: the subscription lapsed, but it was paid for.
-const PAID_STATUSES = new Set(['completed', 'confirmed', 'active', 'expired']);
 
 const STATUS_FILTERS = [
   { key: 'all', label: 'Any status' },
@@ -291,6 +291,7 @@ function HoverHighlight({
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
       onPressIn={() => {
         if (disabled) return;
         springTo(pressScale);
@@ -371,64 +372,6 @@ function RotatingRefreshIcon({ spinning }) {
   );
 }
 
-function getSessionDate(booking) {
-  return booking?.availability_slots?.date || booking?.created_at;
-}
-
-function normalizeTransactions(mentorTx, learnerTx, videoSubs, txByBooking) {
-  const items = [];
-
-  mentorTx.forEach(booking => {
-    const price = booking?.mentor_profiles?.price_per_hour ?? 0;
-    const status = booking?.status || 'pending';
-    const dateRaw = getSessionDate(booking) || booking?.created_at;
-    items.push({
-      id: `earned_${booking.id}`,
-      type: TX_TYPE.SESSION_EARNED,
-      person: booking?.profiles,
-      dateRaw,
-      time: booking?.availability_slots?.start_time,
-      amount: status === 'cancelled' ? 0 : price,
-      status,
-      tx: txByBooking?.get(booking.id) || null,
-      sortDate: new Date(dateRaw || 0),
-    });
-  });
-
-  learnerTx.forEach(booking => {
-    const price = booking?.mentor_profiles?.price_per_hour ?? 0;
-    const status = booking?.status || 'pending';
-    const dateRaw = getSessionDate(booking) || booking?.created_at;
-    items.push({
-      id: `paid_${booking.id}`,
-      type: TX_TYPE.SESSION_PAID,
-      person: booking?.profiles,
-      dateRaw,
-      time: booking?.availability_slots?.start_time,
-      amount: status === 'cancelled' ? 0 : price,
-      status,
-      tx: txByBooking?.get(booking.id) || null,
-      sortDate: new Date(dateRaw || 0),
-    });
-  });
-
-  videoSubs.forEach(sub => {
-    const isExpired = sub.expires_at && new Date(sub.expires_at) < new Date();
-    items.push({
-      id: `sub_${sub.id}`,
-      type: TX_TYPE.SUBSCRIPTION,
-      person: sub.profiles,
-      dateRaw: sub.unlocked_at,
-      amount: sub.amount_paid ?? 0,
-      status: isExpired ? 'expired' : 'active',
-      expiresAt: sub.expires_at,
-      sortDate: new Date(sub.unlocked_at || 0),
-    });
-  });
-
-  return items.sort((a, b) => b.sortDate - a.sortDate);
-}
-
 function formatDateLabel(item) {
   if (!item.dateRaw) return '—';
   const base = moment(item.dateRaw);
@@ -440,71 +383,7 @@ function formatDateLabel(item) {
   return base.format('DD MMM YYYY');
 }
 
-function receiptNumber(item) {
-  const raw = item.tx?.id || item.id;
-  return `CIQ-${String(raw).replace(/-/g, '').slice(0, 10).toUpperCase()}`;
-}
-
-/** Map a history row onto the receipt shape in utils/receipt. */
-function buildReceipt(item, selfName) {
-  const tx = item.tx;
-  const date = moment(tx?.created_at || item.dateRaw);
-  const reference = [];
-  if (tx?.razorpay_payment_id) reference.push({ label: 'Payment ID', value: tx.razorpay_payment_id });
-  if (tx?.razorpay_order_id) reference.push({ label: 'Order ID', value: tx.razorpay_order_id });
-
-  const base = {
-    number: receiptNumber(item),
-    date: date.isValid() ? date.format('DD MMM YYYY') : '-',
-    status: 'Paid',
-    billedTo: selfName || 'Connectiqo user',
-    reference,
-  };
-
-  if (item.type === TX_TYPE.SESSION_EARNED) {
-    const gross = tx ? tx.amount_total_paise / 100 : item.amount;
-    const fee = tx ? tx.platform_fee_paise / 100 : 0;
-    return {
-      ...base,
-      billedToLabel: 'Paid to',
-      counterpartyLabel: 'Learner',
-      counterparty: item.person?.name,
-      lines: [
-        { label: '1:1 mentoring session', amount: gross },
-        ...(fee > 0 ? [{ label: 'Platform fee (incl. taxes)', amount: -fee }] : []),
-      ],
-      total: tx ? tx.mentor_earning_paise / 100 : item.amount,
-      totalLabel: 'Amount received',
-      note: 'Payment receipt. Platform fee is inclusive of applicable taxes.',
-    };
-  }
-
-  if (item.type === TX_TYPE.SUBSCRIPTION) {
-    return {
-      ...base,
-      billedToLabel: 'Paid by',
-      counterpartyLabel: 'Mentor',
-      counterparty: item.person?.name,
-      lines: [{ label: 'Video library subscription', amount: item.amount }],
-      total: item.amount,
-      totalLabel: 'Amount paid',
-      note: 'Payment receipt. Amount is inclusive of applicable taxes.',
-    };
-  }
-
-  return {
-    ...base,
-    billedToLabel: 'Paid by',
-    counterpartyLabel: 'Mentor',
-    counterparty: item.person?.name,
-    lines: [{ label: '1:1 mentoring session', amount: tx ? tx.amount_total_paise / 100 : item.amount }],
-    total: tx ? tx.amount_total_paise / 100 : item.amount,
-    totalLabel: 'Amount paid',
-    note: 'Payment receipt. Amount is inclusive of applicable taxes.',
-  };
-}
-
-function TransactionRow({ item, index = 0, replayToken = 0, selfName, navigation }) {
+function TransactionRow({ item, index = 0, replayToken = 0, selfName, navigation, agreement }) {
   const styles = useThemedStyles(createTransactionStyles);
   const { theme } = useTheme();
   const C = theme.colors;
@@ -514,7 +393,9 @@ function TransactionRow({ item, index = 0, replayToken = 0, selfName, navigation
   const GOLD = C.accent.primary;
   const TEAL = C.accent.secondary;
   const PANEL_BG = C.surface.panel;
-  const isCredit = item.type === TX_TYPE.SESSION_EARNED;
+  const isOwnership = item.type === TX_TYPE.OWNERSHIP;
+  const isLibrarySale = item.type === TX_TYPE.LIBRARY_SALE;
+  const isCredit = item.type === TX_TYPE.SESSION_EARNED || isOwnership || isLibrarySale;
   const isSubscription = item.type === TX_TYPE.SUBSCRIPTION;
   const cfg = statusConfig(item.status, theme);
   const opacity = useRef(new Animated.Value(0)).current;
@@ -522,13 +403,18 @@ function TransactionRow({ item, index = 0, replayToken = 0, selfName, navigation
   const hasEntered = useRef(false);
   const isRecent = item.dateRaw && moment(item.dateRaw).isAfter(moment().subtract(7, 'days'));
   // No money actually moved for cancelled/pending rows, so there is nothing to receipt.
-  const canReceipt = PAID_STATUSES.has(item.status) && (Boolean(item.tx) || (isSubscription && item.amount > 0));
+  const canReceipt =
+    PAID_STATUSES.has(item.status) &&
+    (Boolean(item.tx) ||
+      Boolean(item.unlock) ||
+      (isLibrarySale && item.amount > 0) ||
+      (isSubscription && item.amount > 0));
 
   const handleReceipt = useCallback(() => {
     navigation?.navigate(SCREEN_NAMES.ReceiptPreview, {
-      receipt: buildReceipt(item, selfName),
+      receipt: buildReceipt(item, selfName, agreement),
     });
-  }, [item, selfName, navigation]);
+  }, [item, selfName, navigation, agreement]);
 
   const typeMeta = (() => {
     if (isSubscription) {
@@ -538,6 +424,24 @@ function TransactionRow({ item, index = 0, replayToken = 0, selfName, navigation
         iconColor: TEAL,
         title: 'Video library',
         amountLabel: 'Subscribed',
+      };
+    }
+    if (isLibrarySale) {
+      return {
+        icon: 'video-library',
+        iconBg: S.accentSuccess,
+        iconColor: C.accent.success,
+        title: 'Video library sale',
+        amountLabel: 'Received',
+      };
+    }
+    if (isOwnership) {
+      return {
+        icon: 'workspace-premium',
+        iconBg: S.accentSuccess,
+        iconColor: C.accent.success,
+        title: 'CollabHub payout',
+        amountLabel: 'Received',
       };
     }
     if (isCredit) {
@@ -594,7 +498,7 @@ function TransactionRow({ item, index = 0, replayToken = 0, selfName, navigation
     if (replayToken > 0) play();
   }, [replayToken, index, opacity, translateX]);
 
-  const subtitle = item.person?.name || 'Unknown';
+  const subtitle = item.person?.name || (isLibrarySale ? 'A subscriber' : 'Unknown');
   const dateLabel = formatDateLabel(item);
   const expiryNote = isSubscription && item.expiresAt
     ? item.status === 'expired'
@@ -603,7 +507,14 @@ function TransactionRow({ item, index = 0, replayToken = 0, selfName, navigation
     : '';
 
   return (
-    <HoverHighlight style={styles.txRow} hoverScale={1.01} pressScale={0.99} highlightRadius={12}>
+    <HoverHighlight
+      style={styles.txRow}
+      hoverScale={1.01}
+      pressScale={0.99}
+      highlightRadius={12}
+      onPress={canReceipt ? handleReceipt : undefined}
+      disabled={!canReceipt}
+    >
       <Animated.View style={[styles.txRowInner, { opacity, transform: [{ translateX }] }]}>
         <View style={[styles.txIcon, { backgroundColor: typeMeta.iconBg }]}>
           <MaterialIcons name={typeMeta.icon} size={16} color={typeMeta.iconColor} />
@@ -630,18 +541,14 @@ function TransactionRow({ item, index = 0, replayToken = 0, selfName, navigation
               <Text style={styles.recentBadgeText}>Recent</Text>
             </PulseBadge>
           ) : null}
-          {canReceipt ? (
-            <AnimatedPressable
-              onPress={handleReceipt}
-              style={styles.receiptBtn}
-              hoverScale={1.06}
-              pressScale={0.94}
-            >
-              <MaterialIcons name="receipt-long" size={13} color={TEAL} />
-              <Text style={styles.receiptBtnText}>Receipt</Text>
-            </AnimatedPressable>
-          ) : null}
         </View>
+
+        {/* Tapping the row opens the receipt; this is just the affordance. */}
+        {canReceipt ? (
+          <MaterialIcons name="chevron-right" size={18} color={C.text.muted} />
+        ) : (
+          <View style={styles.chevronSpacer} />
+        )}
       </Animated.View>
     </HoverHighlight>
   );
@@ -693,7 +600,8 @@ function EmptyState() {
       </Animated.View>
       <Text style={styles.emptyTitle}>No transactions yet</Text>
       <Text style={styles.emptySubtitle}>
-        Book a session, host a session, or subscribe to a video library — your activity will appear here.
+        Book a session, host a session, subscribe to a video library, or win a CollabHub campaign — your
+        activity will appear here.
       </Text>
     </Animated.View>
   );
@@ -709,6 +617,9 @@ export default function TransactionHistoryScreen({ navigation }) {
   const [learnerTx, setLearnerTx] = useState([]);
   const [videoSubs, setVideoSubs] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [unlocks, setUnlocks] = useState([]);
+  const [agreement, setAgreement] = useState(null);
+  const [librarySales, setLibrarySales] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [replayToken, setReplayToken] = useState(0);
@@ -718,12 +629,16 @@ export default function TransactionHistoryScreen({ navigation }) {
 
   const load = useCallback(async () => {
     if (!profile?.id) return;
-    const [mentorRes, learnerRes, subsRes, payRes] = await Promise.allSettled([
-      bookingApi.getTransactionsAsMentor(profile.id),
-      bookingApi.getTransactionsAsLearner(profile.id),
-      videoApi.getLearnerSubscriptions(profile.id),
-      paymentApi.getTransactions(profile.id),
-    ]);
+    const [mentorRes, learnerRes, subsRes, payRes, unlockRes, agreementRes, salesRes] =
+      await Promise.allSettled([
+        bookingApi.getTransactionsAsMentor(profile.id),
+        bookingApi.getTransactionsAsLearner(profile.id),
+        videoApi.getLearnerSubscriptions(profile.id),
+        paymentApi.getTransactions(profile.id),
+        collabHubApi.getMyUnlocks(profile.id),
+        collabHubApi.getVideoUsageAgreement(),
+        earningsApi.getVideoSubscriptionEarnings(profile.id),
+      ]);
 
     if (mentorRes.status === 'fulfilled') setMentorTx(mentorRes.value);
     else console.error('[TransactionHistory] mentor fetch failed:', mentorRes.reason?.message);
@@ -736,6 +651,15 @@ export default function TransactionHistoryScreen({ navigation }) {
 
     if (payRes.status === 'fulfilled') setPayments(payRes.value);
     else console.error('[TransactionHistory] payments fetch failed:', payRes.reason?.message);
+
+    if (unlockRes.status === 'fulfilled') setUnlocks(unlockRes.value);
+    else console.error('[TransactionHistory] unlocks fetch failed:', unlockRes.reason?.message);
+
+    // Only the terms appendix depends on this; a null just omits that section.
+    if (agreementRes.status === 'fulfilled') setAgreement(agreementRes.value);
+
+    if (salesRes.status === 'fulfilled') setLibrarySales(salesRes.value);
+    else console.error('[TransactionHistory] library sales fetch failed:', salesRes.reason?.message);
 
     loadedRef.current = true;
   }, [profile?.id]);
@@ -779,8 +703,9 @@ export default function TransactionHistoryScreen({ navigation }) {
   }, [payments]);
 
   const transactions = useMemo(
-    () => normalizeTransactions(mentorTx, learnerTx, videoSubs, txByBooking),
-    [mentorTx, learnerTx, videoSubs, txByBooking],
+    () =>
+      normalizeTransactions(mentorTx, learnerTx, videoSubs, txByBooking, unlocks, librarySales),
+    [mentorTx, learnerTx, videoSubs, txByBooking, unlocks, librarySales],
   );
 
   const filteredTransactions = useMemo(() => {
@@ -892,6 +817,7 @@ export default function TransactionHistoryScreen({ navigation }) {
                 replayToken={replayToken}
                 selfName={profile?.name}
                 navigation={navigation}
+                agreement={agreement}
               />
             ))
           ) : transactions.length > 0 ? (
@@ -1127,23 +1053,7 @@ function createTransactionStyles(theme) {
     marginTop: 1,
     fontWeight: '600',
   },
-  receiptBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: T.borderRadius.sm,
-    backgroundColor: S.accentTeal,
-    borderWidth: 1,
-    borderColor: C.border.default,
-  },
-  receiptBtnText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: TEAL,
-  },
+  chevronSpacer: { width: 18 },
   recentBadge: {
     marginTop: 4,
     backgroundColor: S.accentTeal,
@@ -1191,53 +1101,4 @@ function createTransactionStyles(theme) {
   },
 });
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 

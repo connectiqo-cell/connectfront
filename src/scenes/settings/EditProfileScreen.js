@@ -32,6 +32,8 @@ import { profileApi } from '../../api/profileApi';
 import { supabase } from '../../lib/supabase';
 import { MENTOR_CATEGORIES } from '../../constants/mentorCategories';
 import { fetchActiveCategoryNames } from '../../api/contentApi';
+import { ANY_PHONE_MAX_LENGTH, anyPhoneError, sanitizeAnyPhoneInput } from '../../utils/phone';
+import { computeProfileCompleteness } from '../../utils/profileCompleteness';
 import {
   formatSelectedCategoriesLabel,
   parseMentorCategories,
@@ -58,26 +60,6 @@ const INPUT_BG = C.surface.sheet;
 
 const BIO_MAX = 280;
 const NAME_MAX = 60;
-
-function calcCompletion(fields) {
-  const checks = [
-    !!fields.name?.trim(),
-    !!fields.username?.trim(),
-    !!fields.bio?.trim(),
-    !!fields.interests?.length,
-    !!fields.specialization?.trim(),
-    !!fields.experienceYears?.trim(),
-    !!fields.pricePerHour?.trim(),
-    !!fields.categories?.length,
-    !!fields.location?.trim(),
-    !!fields.website?.trim(),
-    !!fields.skills?.length,
-    !!fields.coverImageUrl?.trim(),
-    !!fields.avatarUrl?.trim(),
-  ];
-  const done = checks.filter(Boolean).length;
-  return Math.round((done / checks.length) * 100);
-}
 
 function runEntrance(opacity, translateY, delay = 0) {
   opacity.setValue(0);
@@ -269,9 +251,9 @@ function CategoryDropdown({ categories, open, onToggle, options, onToggleCategor
       <View style={styles.fieldLabelRow}>
         <View style={styles.fieldLabelLeft}>
           <MaterialIcons name="category" size={14} color={C.text.muted} />
-          <Text style={styles.fieldLabel}>Categories</Text>
+          <Text style={styles.fieldLabel}>Category</Text>
         </View>
-        <Text style={styles.fieldHint}>Select all that apply</Text>
+        <Text style={styles.fieldHint}>Pick one</Text>
       </View>
       <Pressable
         onPress={onToggle}
@@ -288,7 +270,7 @@ function CategoryDropdown({ categories, open, onToggle, options, onToggleCategor
       >
         <Animated.View style={[styles.dropdownTrigger, { transform: [{ scale }] }]}>
           <Text style={summary ? styles.dropdownValue : styles.dropdownPlaceholder}>
-            {summary || 'Choose your categories'}
+            {summary || 'Choose your category'}
           </Text>
           <Animated.View style={{ transform: [{ rotate: chevronRotate }] }}>
             <MaterialIcons name="expand-more" size={22} color={C.text.muted} />
@@ -769,6 +751,9 @@ export default function EditProfileScreen({ navigation }) {
   const { profile, user, refreshProfile } = useAuth();
   const userId = profile?.id ?? user?.id;
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url || '');
+  const [phone, setPhone] = useState(sanitizeAnyPhoneInput(profile?.phone));
+  const [phoneErrorText, setPhoneErrorText] = useState('');
+  const isCreatorRole = profile?.role === 'mentor' || profile?.role === 'both';
   const [loading, setLoading] = useState(true);
   const [profileReady, setProfileReady] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -814,45 +799,12 @@ export default function EditProfileScreen({ navigation }) {
     [mentorCategoryOptions, interests],
   );
 
-  const completion = useMemo(
-    () =>
-      calcCompletion({
-        name,
-        username,
-        bio,
-        interests,
-        specialization,
-        experienceYears,
-        pricePerHour,
-        categories,
-        location,
-        website,
-        skills,
-        coverImageUrl,
-        avatarUrl,
-      }),
-    [
-      name,
-      username,
-      bio,
-      interests,
-      specialization,
-      experienceYears,
-      pricePerHour,
-      categories,
-      location,
-      website,
-      skills,
-      coverImageUrl,
-      avatarUrl,
-    ],
-  );
-
   const currentSnapshot = useMemo(
     () =>
       JSON.stringify({
         name: name.trim(),
         username: username.trim().toLowerCase(),
+        phone: phone.trim(),
         bio: bio.trim(),
         interests,
         specialization: specialization.trim(),
@@ -872,6 +824,7 @@ export default function EditProfileScreen({ navigation }) {
     [
       name,
       username,
+      phone,
       bio,
       interests,
       specialization,
@@ -891,6 +844,47 @@ export default function EditProfileScreen({ navigation }) {
   );
 
   const hasUnsavedChanges = savedSnapshot.current != null && savedSnapshot.current !== currentSnapshot;
+
+  // Predicted live from the form so the bar moves as fields are filled; the
+  // saved score (profileCompleteness, straight from the DB) is what search
+  // and the prompt banner use, and the two agree once this form is saved.
+  const liveCompleteness = useMemo(
+    () =>
+      computeProfileCompleteness({
+        avatarUrl,
+        phone,
+        specialization,
+        bio,
+        categories,
+        experienceYears,
+        pricePerHour,
+        skills,
+        location,
+        coverImageUrl,
+        linkedinUrl,
+        instagramUrl,
+        youtubeUrl,
+        xUrl,
+        website,
+      }),
+    [
+      avatarUrl,
+      phone,
+      specialization,
+      bio,
+      categories,
+      experienceYears,
+      pricePerHour,
+      skills,
+      location,
+      coverImageUrl,
+      linkedinUrl,
+      instagramUrl,
+      youtubeUrl,
+      xUrl,
+      website,
+    ],
+  );
 
   const markSaved = useCallback(() => {
     savedSnapshot.current = currentSnapshot;
@@ -942,7 +936,8 @@ export default function EditProfileScreen({ navigation }) {
         nextBio = m.bio || '';
         nextExperienceYears = m.experience_years ? String(m.experience_years) : '';
         nextPricePerHour = m.price_per_hour ? String(m.price_per_hour) : '';
-        nextCategories = parseMentorCategories(m.category || '');
+        // One category per creator; older rows may still hold a comma-separated list.
+        nextCategories = parseMentorCategories(m.category || '').slice(0, 1);
         nextLocation = m.location || '';
         nextWebsite = m.website || '';
         nextSkills = parseSkills(m.skills);
@@ -961,6 +956,9 @@ export default function EditProfileScreen({ navigation }) {
       const resolvedBio = nextBio || nextLearnerBio;
 
       setAvatarUrl(profile.avatar_url || '');
+      // Supplied by AuthContext from the get_my_phone() RPC, not from a
+      // profiles select, so it is only ever the signed-in user's own number.
+      setPhone(sanitizeAnyPhoneInput(profile.phone));
       setName(profile.name || '');
       setUsername(profile.username || '');
       setSpecialization(nextSpecialization);
@@ -981,6 +979,7 @@ export default function EditProfileScreen({ navigation }) {
       savedSnapshot.current = JSON.stringify({
         name: (profile.name || '').trim(),
         username: (profile.username || '').trim().toLowerCase(),
+        phone: sanitizeAnyPhoneInput(profile.phone),
         bio: resolvedBio.trim(),
         interests: nextInterests,
         specialization: nextSpecialization.trim(),
@@ -1193,6 +1192,15 @@ export default function EditProfileScreen({ navigation }) {
       Toast.show('Please enter your name');
       return;
     }
+    // Required, not optional: a blank number now holds the account on
+    // CompleteProfile at the next profile load, so letting it be cleared
+    // here would lock the user out of the app until they re-entered one.
+    const phoneMessage = anyPhoneError(phone);
+    if (phoneMessage) {
+      setPhoneErrorText(phoneMessage);
+      Toast.show(phoneMessage);
+      return;
+    }
     const usernameResult = await validateUsername(username);
     if (!usernameResult.valid) {
       Toast.show(usernameResult.message || 'Please fix your username');
@@ -1208,6 +1216,7 @@ export default function EditProfileScreen({ navigation }) {
           userId,
           name: name.trim(),
           username: username.trim().toLowerCase(),
+          phone: sanitizeAnyPhoneInput(phone),
         }),
         profileApi.updateMentorProfile({
           userId,
@@ -1380,7 +1389,7 @@ export default function EditProfileScreen({ navigation }) {
                 <Text style={styles.heroEmail} numberOfLines={1}>{profile.email}</Text>
               ) : null}
 
-              <CompletionBar percent={completion} />
+              {isCreatorRole ? <CompletionBar percent={liveCompleteness} /> : null}
             </View>
           </View>
         </FadeSlideIn>
@@ -1427,6 +1436,21 @@ export default function EditProfileScreen({ navigation }) {
               hint="Contact support to change your email"
             />
             <Field
+              icon="phone"
+              label="Phone"
+              value={phone}
+              onChangeText={v => {
+                setPhone(sanitizeAnyPhoneInput(v));
+                setPhoneErrorText('');
+              }}
+              placeholder="+91 98765 43210"
+              hint={phoneErrorText || 'Required. Private — only you can see it. Counts towards your profile score.'}
+              error={!!phoneErrorText}
+              keyboardType="phone-pad"
+              maxLength={ANY_PHONE_MAX_LENGTH}
+              autoCorrect={false}
+            />
+            <Field
               icon="info-outline"
               label="About you"
               value={bio}
@@ -1449,7 +1473,10 @@ export default function EditProfileScreen({ navigation }) {
               open={showCategoryPicker}
               onToggle={() => setShowCategoryPicker(v => !v)}
               options={mentorCategoryOptions}
-              onToggleCategory={cat => setCategories(prev => toggleMentorCategory(prev, cat))}
+              onToggleCategory={cat => {
+                setCategories([cat]);
+                setShowCategoryPicker(false);
+              }}
             />
             <View style={styles.rowFields}>
               <View style={styles.rowFieldHalf}>

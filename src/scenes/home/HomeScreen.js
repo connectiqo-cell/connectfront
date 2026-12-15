@@ -28,6 +28,7 @@ import { profileApi } from '../../api/profileApi';
 import { rankVideosByInterests } from '../../utils/mentorCategories';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeScreen } from '../../components/SafeScreen';
+import { ProfileCompletenessBanner } from '../../components/ProfileCompletenessBanner';
 import { ThunderTransition } from '../../components/ThunderTransition';
 import { UNIFIED_THEME } from '../../unifiedTheme';
 import { useTheme, useThemedStyles } from '../../hooks/useTheme';
@@ -1082,6 +1083,8 @@ export default function HomeScreen() {
           />
         }
       >
+
+        <ProfileCompletenessBanner />
 
         {/* ── APP BAR ── */}
         <Animated.View style={[styles.appBar, s0.style]}>

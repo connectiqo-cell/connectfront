@@ -38,6 +38,7 @@ const FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'sessions', label: 'Sessions' },
   { id: 'messages', label: 'Messages' },
+  { id: 'collabhub', label: 'CollabHub' },
 ];
 
 const ACCENT_COLORS = {
@@ -433,6 +434,15 @@ export default function NotificationsScreen({ navigation }) {
 
     if (item.type === 'new_message') {
       navigation.navigate(SCREEN_NAMES.MessageThread, { conversationId: item.conversationId });
+      return;
+    }
+
+    // CollabHub rows carry no booking or conversation — the campaign page is
+    // where both the application decision and the submission review live.
+    if (item.category === 'collabhub') {
+      if (item.campaignId) {
+        navigation.navigate(SCREEN_NAMES.CampaignDetail, { campaignId: item.campaignId });
+      }
       return;
     }
 

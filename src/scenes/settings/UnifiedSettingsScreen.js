@@ -1,4 +1,5 @@
 import { SafeScreen } from '../../components/SafeScreen';
+import { ProfileCompletenessBanner } from '../../components/ProfileCompletenessBanner';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -825,6 +826,8 @@ export default function UnifiedSettingsScreen({ navigation }) {
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={TEAL} />
         }
       >
+        <ProfileCompletenessBanner />
+
         <FadeSlideIn replayToken={replayToken} delay={0}>
           <View style={styles.header}>
             <AnimatedPressable

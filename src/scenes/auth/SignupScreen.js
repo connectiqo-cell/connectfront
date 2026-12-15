@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -14,17 +14,21 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import Toast from 'react-native-simple-toast';
 import CosmicBackground from '../../components/CosmicBackground';
 import CosmicButton from '../../components/CosmicButton';
+import GoogleAuthButton from '../../components/GoogleAuthButton';
+import { GOOGLE_SIGN_IN_AVAILABLE } from '../../utils/googleAuth';
 import { LoadingOverlay } from '../../components/LoadingOverlay';
 import { useTheme, useThemedStyles } from '../../hooks/useTheme';
 import { createAuthFormStyles } from '../../utils/authFormStyles';
 import { authApi } from '../../api/authApi';
+import { useGoogleAuth } from '../../hooks/useGoogleAuth';
 import { profileApi } from '../../api/profileApi';
 import { getBrandLogo } from '../../utils/brandLogo';
+import { ANY_PHONE_MAX_LENGTH, anyPhoneError, sanitizeAnyPhoneInput } from '../../utils/phone';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/legal';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function validateFields({ name, email, password, confirmPassword }) {
+function validateFields({ name, email, phone, password, confirmPassword }) {
   const e = {};
   if (!name.trim()) {
     e.name = 'Name is required';
@@ -33,6 +37,10 @@ function validateFields({ name, email, password, confirmPassword }) {
     e.email = 'Email is required';
   } else if (!EMAIL_REGEX.test(email.trim().toLowerCase())) {
     e.email = 'Enter a valid email address';
+  }
+  const phoneMessage = anyPhoneError(phone);
+  if (phoneMessage) {
+    e.phone = phoneMessage;
   }
   if (password.length < 8) {
     e.password = 'Must be at least 8 characters';
@@ -57,6 +65,7 @@ export default function SignupScreen({ navigation }) {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -64,6 +73,8 @@ export default function SignupScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const { googleBusy, startGoogleAuth } = useGoogleAuth(useCallback(m => Toast.show(m), []));
+  const busy = loading || googleBusy;
 
   // Set once signUp() comes back with no session — i.e. email confirmation is
   // required (same flow as the web portal). If confirmation is disabled,
@@ -84,6 +95,7 @@ export default function SignupScreen({ navigation }) {
       userId,
       email: email.trim(),
       name: name.trim(),
+      phone: sanitizeAnyPhoneInput(phone),
       role: 'both',
     });
     await Promise.all([
@@ -93,7 +105,7 @@ export default function SignupScreen({ navigation }) {
   };
 
   const handleSignup = async () => {
-    const e = validateFields({ name, email, password, confirmPassword });
+    const e = validateFields({ name, email, phone, password, confirmPassword });
     if (Object.keys(e).length > 0) {
       setErrors(e);
       return;
@@ -110,6 +122,7 @@ export default function SignupScreen({ navigation }) {
         email: email.trim(),
         password,
         name: name.trim(),
+        phone: sanitizeAnyPhoneInput(phone),
         role: 'both',
       });
       if (!user?.id) throw new Error('Sign up did not return a user.');
@@ -294,6 +307,29 @@ export default function SignupScreen({ navigation }) {
             </View>
             {errors.email ? <Text style={styles.errorText}>{errors.email}</Text> : null}
 
+            <View style={[styles.inputWrapper, errors.phone && styles.inputError]}>
+              <View style={styles.inputIconSlot}>
+                <MaterialIcons name="phone" size={20} color={C.text.secondary} />
+              </View>
+              <TextInput
+                placeholder="Phone Number"
+                placeholderTextColor={C.text.muted}
+                style={styles.input}
+                value={phone}
+                onChangeText={v => { setPhone(sanitizeAnyPhoneInput(v)); clearError('phone'); }}
+                keyboardType="phone-pad"
+                autoCorrect={false}
+                spellCheck={false}
+                maxLength={ANY_PHONE_MAX_LENGTH}
+                editable={!loading}
+                cursorColor={cursorColor}
+                selectionColor={PURPLE_LINK}
+                selectionHandleColor="transparent"
+                underlineColorAndroid="transparent"
+              />
+            </View>
+            {errors.phone ? <Text style={styles.errorText}>{errors.phone}</Text> : null}
+
             <View style={[styles.inputWrapper, errors.password && styles.inputError]}>
               <View style={styles.inputIconSlot}>
                 <MaterialIcons name="lock" size={20} color={C.text.secondary} />
@@ -399,10 +435,29 @@ export default function SignupScreen({ navigation }) {
               label="Create Account"
               variant="nebula"
               onPress={handleSignup}
-              disabled={loading || !acceptedTerms}
+              disabled={busy || !acceptedTerms}
               loading={loading}
               style={styles.signupBtn}
             />
+
+            {GOOGLE_SIGN_IN_AVAILABLE ? (
+              <>
+                <View style={styles.orRow}>
+                  <View style={styles.orLine} />
+                  <Text style={styles.orText}>or</Text>
+                  <View style={styles.orLine} />
+                </View>
+
+                {/* Google supplies the name and email, so this skips the form —
+                    the phone number is collected on CompleteProfile instead. */}
+                <GoogleAuthButton
+                  onPress={startGoogleAuth}
+                  loading={googleBusy}
+                  disabled={busy}
+                  style={styles.googleBtn}
+                />
+              </>
+            ) : null}
           </View>
 
           <View style={styles.footer}>
@@ -511,6 +566,28 @@ function createThemedStyles(theme) {
     },
     signupBtn: {
       marginTop: T.spacing.lg,
+      ...form.fullWidthButton,
+    },
+    orRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: T.spacing.md,
+      marginTop: T.spacing.lg,
+      marginBottom: T.spacing.sm,
+    },
+    orLine: {
+      flex: 1,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: C.border.light,
+    },
+    orText: {
+      ...T.typography.bodyXs,
+      color: C.text.muted,
+      textTransform: 'uppercase',
+      letterSpacing: 1,
+    },
+    googleBtn: {
+      marginTop: T.spacing.sm,
       ...form.fullWidthButton,
     },
     footer: {

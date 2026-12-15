@@ -65,6 +65,8 @@ const CRITICAL_SCREEN_FILES = [
   'scenes/auth/WelcomeScreen.js',
   'scenes/auth/LoginScreen.js',
   'scenes/auth/SignupScreen.js',
+  'scenes/auth/CompleteProfileScreen.js',
+  'components/ForceUpdateGate.js',
 ];
 
 async function renderWithTheme(ui) {

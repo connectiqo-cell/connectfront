@@ -1,4 +1,5 @@
 import { bookingApi } from './bookingApi';
+import { collabHubApi } from './collabHubApi';
 import { supabase } from '../lib/supabase';
 
 const STATUS_MESSAGES = {
@@ -141,17 +142,118 @@ async function getIncomingMessages(userId) {
     });
 }
 
+/**
+ * CollabHub, creator side. There is no notifications table in this app (see
+ * the bookings/messages derivation above), so these are derived the same way:
+ * the application's own status, plus the submission's — a brand's review only
+ * ever writes campaign_submissions, never the parent application, so without
+ * the second half a creator sat on a stale "You're in!" row long after their
+ * video had been sent back. Same copy as the web portal's feed.
+ */
+const APPLICATION_MESSAGES = {
+  accepted: {
+    title: "You're in!",
+    body: (t) => `You were selected for "${t}" — start creating your video.`,
+    icon: 'check-circle',
+    accent: 'teal',
+  },
+  shortlisted: {
+    title: "You've been shortlisted",
+    body: (t) => `You've been shortlisted for "${t}" — the brand is reviewing finalists.`,
+    icon: 'star',
+    accent: 'gold',
+  },
+  rejected: {
+    title: 'Application update',
+    body: (t) => `Your application to "${t}" wasn't selected this time.`,
+    icon: 'cancel',
+    accent: 'muted',
+  },
+};
+
+const SUBMISSION_MESSAGES = {
+  approved: {
+    title: 'Video approved!',
+    body: (t) => `Your video for "${t}" was approved.`,
+    icon: 'verified',
+    accent: 'teal',
+  },
+  revision_requested: {
+    title: 'Revision requested',
+    body: (t, feedback) =>
+      `The brand asked for changes to your video for "${t}"${feedback ? ` — ${feedback}` : ''}.`,
+    icon: 'edit',
+    accent: 'gold',
+  },
+  rejected: {
+    title: 'Submission not approved',
+    body: (t, feedback) => `Your video for "${t}" wasn't approved${feedback ? ` — ${feedback}` : ''}.`,
+    icon: 'cancel',
+    accent: 'error',
+  },
+};
+
+async function getCollabHubNotifications(userId) {
+  const [applications, submissions] = await Promise.all([
+    collabHubApi.getMyApplications(userId).catch(() => []),
+    collabHubApi.getReviewedSubmissionsForCreator(userId).catch(() => []),
+  ]);
+
+  const rows = [];
+
+  (applications || []).forEach((app) => {
+    const cfg = APPLICATION_MESSAGES[app.status];
+    if (!cfg) return;
+    const title = app.campaign?.title || 'a campaign';
+    rows.push({
+      id: `collabhub-${app.id}-${app.status}`,
+      type: `campaign_application_${app.status}`,
+      category: 'collabhub',
+      title: cfg.title,
+      body: cfg.body(title),
+      timestamp: app.decided_at || app.applied_at,
+      icon: cfg.icon,
+      accent: cfg.accent,
+      avatarUrl: null,
+      campaignId: app.campaign_id,
+      status: app.status,
+    });
+  });
+
+  (submissions || []).forEach((submission) => {
+    const cfg = SUBMISSION_MESSAGES[submission.status];
+    if (!cfg) return;
+    const title = submission.campaign_title || 'a campaign';
+    rows.push({
+      id: `collabhub-submission-${submission.id}-${submission.status}`,
+      type: `campaign_submission_${submission.status}`,
+      category: 'collabhub',
+      title: cfg.title,
+      body: cfg.body(title, submission.feedback),
+      timestamp: submission.reviewed_at || submission.updated_at,
+      icon: cfg.icon,
+      accent: cfg.accent,
+      avatarUrl: null,
+      campaignId: submission.campaign_id,
+      status: submission.status,
+    });
+  });
+
+  return rows;
+}
+
 export const notificationApi = {
   getNotifications: async (userId) => {
     if (!userId) return [];
 
-    const [learnerBookings, mentorBookings, incomingMessages] = await Promise.all([
+    const [learnerBookings, mentorBookings, incomingMessages, collabHub] = await Promise.all([
       bookingApi.getBookingsByLearner(userId).catch(() => []),
       bookingApi.getBookingsByMentor(userId).catch(() => []),
       getIncomingMessages(userId).catch(() => []),
+      getCollabHubNotifications(userId).catch(() => []),
     ]);
 
-    const notifications = [...incomingMessages];
+    const notifications = [...incomingMessages, ...collabHub];
     (learnerBookings || []).forEach((b) => {
       const n = bookingToNotification(b, 'learner');
       if (n) notifications.push(n);

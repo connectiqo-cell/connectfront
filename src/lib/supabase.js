@@ -23,6 +23,13 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
+    // Kept for any future browser-redirect flow: an authorization code is
+    // exchanged with a verifier that never leaves the device, rather than
+    // tokens riding back in a URL the browser would log. Google sign-in does
+    // not use it (utils/googleAuth.js posts a native ID token straight to
+    // Supabase), and signup / password-reset use 6-digit OTPs, which this
+    // setting does not affect either.
+    flowType: 'pkce',
   },
 });
 

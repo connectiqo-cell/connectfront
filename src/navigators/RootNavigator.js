@@ -32,6 +32,7 @@ import { MessagesScreen, MessageThreadScreen } from '../scenes/shared/MessagesSc
 import RescheduleRequestScreen from '../scenes/shared/RescheduleRequestScreen';
 import RescheduleResponseScreen from '../scenes/shared/RescheduleResponseScreen';
 import InterestsOnboardingScreen from '../scenes/auth/InterestsOnboardingScreen';
+import CompleteProfileScreen from '../scenes/auth/CompleteProfileScreen';
 import CollabHubScreen from '../scenes/collabhub/CollabHubScreen';
 import CampaignDetailScreen from '../scenes/collabhub/CampaignDetailScreen';
 import MyCampaignApplicationsScreen from '../scenes/collabhub/MyCampaignApplicationsScreen';
@@ -84,14 +85,19 @@ const OVERLAY_SCREEN_OPTIONS = Platform.select({
 });
 
 export const RootNavigator = () => {
-  const { session, loading, pendingPasswordReset } = useContext(AuthContext);
+  const { session, loading, pendingPasswordReset, needsProfileSetup } = useContext(AuthContext);
   const { theme } = useTheme();
   const showAuth = !session || pendingPasswordReset;
+  /** Signed in, but with no phone number yet — a new Google sign-in with no
+   *  profiles row, or an existing profile whose number is blank. */
+  const showProfileSetup = !showAuth && needsProfileSetup;
   /** null = still checking; true = must pick interests; false = ready for tabs */
   const [needsInterests, setNeedsInterests] = useState(null);
 
   const checkInterestsOnboarding = useCallback(async () => {
-    if (!session?.user?.id || pendingPasswordReset) {
+    // Nothing to read while the profile rows do not exist yet; this re-runs
+    // once CompleteProfile has written them and needsProfileSetup clears.
+    if (!session?.user?.id || pendingPasswordReset || needsProfileSetup) {
       setNeedsInterests(null);
       return;
     }
@@ -112,7 +118,7 @@ export const RootNavigator = () => {
       // Fail open so a profile blip doesn't block the app.
       setNeedsInterests(false);
     }
-  }, [session?.user?.id, pendingPasswordReset]);
+  }, [session?.user?.id, pendingPasswordReset, needsProfileSetup]);
 
   useEffect(() => {
     if (showAuth) {
@@ -125,7 +131,7 @@ export const RootNavigator = () => {
 
   // Never mount Welcome (or tabs) under splash — nested CosmicBackground is
   // transparent, so Welcome content used to show through the splash overlay.
-  if (loading || (!showAuth && needsInterests === null)) {
+  if (loading || (!showAuth && !showProfileSetup && needsInterests === null)) {
     return (
       <View style={styles.root}>
         <SplashScreen />
@@ -133,7 +139,11 @@ export const RootNavigator = () => {
     );
   }
 
-  const authedKey = needsInterests ? 'root-interests' : 'root-authed';
+  const authedKey = showProfileSetup
+    ? 'root-profile-setup'
+    : needsInterests
+      ? 'root-interests'
+      : 'root-authed';
 
   return (
     <View style={styles.root}>
@@ -142,9 +152,11 @@ export const RootNavigator = () => {
         initialRouteName={
           showAuth
             ? 'Auth'
-            : needsInterests
-              ? SCREEN_NAMES.InterestsOnboarding
-              : SCREEN_NAMES.RootUnifiedTabs
+            : showProfileSetup
+              ? SCREEN_NAMES.CompleteProfile
+              : needsInterests
+                ? SCREEN_NAMES.InterestsOnboarding
+                : SCREEN_NAMES.RootUnifiedTabs
         }
         screenOptions={{
           headerShown: false,
@@ -156,6 +168,12 @@ export const RootNavigator = () => {
           <RootStack.Screen
             name="Auth"
             component={AuthNavigator}
+            options={{ animationEnabled: false }}
+          />
+        ) : showProfileSetup ? (
+          <RootStack.Screen
+            name={SCREEN_NAMES.CompleteProfile}
+            component={CompleteProfileScreen}
             options={{ animationEnabled: false }}
           />
         ) : needsInterests ? (

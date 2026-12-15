@@ -20,7 +20,6 @@ import { useTheme } from '../../hooks/useTheme';
 import { softBorder, softFill, softFillStrong, cardFill } from '../../theme/surfaceStyles';
 import { PLATFORM_LAYOUT, iosFlexChild } from '../../utils/platformLayout';
 import { getBrandLogo } from '../../utils/brandLogo';
-import { formatCurrency } from '../../utils/formatCurrency';
 import { mentorApi } from '../../api/mentorApi';
 import { collabHubApi } from '../../api/collabHubApi';
 import { SCREEN_NAMES } from '../../navigators/screenNames';
@@ -224,7 +223,6 @@ export default function WelcomeScreen({ navigation }) {
               title: c.title,
               category: c.category,
               format: c.video_duration_seconds ? `${c.video_duration_seconds}s video` : null,
-              budget: c.budget_per_winner,
             })),
           );
         }
@@ -243,6 +241,8 @@ export default function WelcomeScreen({ navigation }) {
 
   const displayMentors = mentors.length > 0 ? mentors : SHOWCASE_CREATORS;
 
+  // No payout amount here on purpose: this screen is public, so the budget
+  // stays behind sign-in. CollabHub and the campaign detail screen show it.
   const renderCollabCard = item => (
     <TouchableOpacity
       key={item.id}
@@ -279,9 +279,6 @@ export default function WelcomeScreen({ navigation }) {
         ) : null}
         <Text style={styles.collabTitle} numberOfLines={2} maxFontSizeMultiplier={MAX_FONT}>
           {item.title}
-        </Text>
-        <Text style={styles.collabPrice} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT}>
-          {formatCurrency(item.budget)}
         </Text>
       </View>
     </TouchableOpacity>
@@ -826,7 +823,6 @@ function createThemedStyles(theme, metrics) {
     },
     collabTagText: { fontSize: fs(8.5), fontWeight: '700', color: C.text.secondary },
     collabTitle: { fontSize: fs(11.5), lineHeight: fs(15), fontWeight: '800', color: C.text.primary },
-    collabPrice: { fontSize: fs(13), fontWeight: '900', color: PURPLE_LINK },
 
     collabEmpty: {
       flexDirection: 'row',

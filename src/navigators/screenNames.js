@@ -10,6 +10,8 @@ export const SCREEN_NAMES = {
   ForgotPassword: "ForgotPassword_Screen",
   ResetPassword: "ResetPassword_Screen",
   InterestsOnboarding: "InterestsOnboarding_Screen",
+  /** Phone + name step after a brand-new Google sign-in */
+  CompleteProfile: "CompleteProfile_Screen",
 
   /** Root stack — main tabs (must match RootNavigator screen name) */
   RootUnifiedTabs: "UnifiedTabs",

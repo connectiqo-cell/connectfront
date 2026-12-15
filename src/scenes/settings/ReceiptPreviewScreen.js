@@ -187,6 +187,21 @@ export default function ReceiptPreviewScreen({ navigation, route }) {
             </View>
           ) : null}
 
+          {(receipt.terms || []).length > 0 ? (
+            <View style={styles.terms}>
+              <View style={styles.termsHead}>
+                <Text style={styles.termsTitle}>Agreed terms</Text>
+                <View style={styles.termsRule} />
+              </View>
+              {receipt.terms.map((term, index) => (
+                <View key={`term-${index}`} style={styles.termRow}>
+                  <Text style={styles.termNumber}>{index + 1}.</Text>
+                  <Text style={styles.termText}>{term}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
           <Text style={styles.note}>
             {receipt.note || 'Computer-generated receipt. Amounts are inclusive of applicable taxes.'}
           </Text>
@@ -399,6 +414,47 @@ function createStyles(theme) {
     refLabel: {
       color: C.text.muted,
       fontWeight: '700',
+    },
+    terms: {
+      paddingHorizontal: 18,
+      paddingTop: 14,
+    },
+    termsHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginBottom: 10,
+    },
+    termsTitle: {
+      color: C.text.muted,
+      fontSize: 11,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      textTransform: 'uppercase',
+    },
+    termsRule: {
+      flex: 1,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: C.border.light,
+    },
+    // Hanging indent: the number sits in its own gutter so wrapped lines of a
+    // clause stay aligned under each other, as they do in the PDF.
+    termRow: {
+      flexDirection: 'row',
+      marginBottom: 10,
+    },
+    termNumber: {
+      width: 20,
+      color: C.accent.primary,
+      fontSize: 11,
+      fontWeight: '700',
+      lineHeight: 17,
+    },
+    termText: {
+      flex: 1,
+      color: C.text.primary,
+      fontSize: 11,
+      lineHeight: 17,
     },
     note: {
       paddingHorizontal: 18,

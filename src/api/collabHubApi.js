@@ -79,6 +79,29 @@ export const collabHubApi = {
         .maybeSingle(),
     ),
 
+  /**
+   * Every submission the brand has already acted on (revision requested,
+   * approved, rejected), across all campaigns. Feeds the notification list:
+   * a brand's review only ever writes campaign_submissions, never the parent
+   * application, so application status alone can't tell a creator their video
+   * came back. Mirrors the web portal's getReviewedSubmissionsForCreator.
+   */
+  getReviewedSubmissionsForCreator: async (creatorId) =>
+    (unwrap(
+      await supabase
+        .from('campaign_submissions')
+        .select(
+          'id, application_id, status, feedback, reviewed_at, updated_at, campaign_applications!inner ( campaign_id, campaigns!inner ( id, title ) )',
+        )
+        .eq('creator_id', creatorId)
+        .in('status', ['revision_requested', 'approved', 'rejected'])
+        .order('reviewed_at', { ascending: false }),
+    ) || []).map((row) => ({
+      ...row,
+      campaign_id: row.campaign_applications?.campaign_id ?? null,
+      campaign_title: row.campaign_applications?.campaigns?.title ?? null,
+    })),
+
   /** Set once the brand has paid — both sides can read it (see migration RLS). */
   getCampaignUnlock: async (applicationId) =>
     unwrap(
@@ -88,6 +111,69 @@ export const collabHubApi = {
         .eq('application_id', applicationId)
         .maybeSingle(),
     ),
+
+  /**
+   * The creator video-usage agreement's clauses, with "{{brand}}" left as a
+   * literal placeholder. Shared with the web portal through the
+   * legal_agreements row rather than hand-copied into each codebase, where
+   * the wording would silently drift. Null on any failure, so a receipt can
+   * still be issued without the terms appendix.
+   */
+  getVideoUsageAgreement: async () => {
+    try {
+      const { data, error } = await supabase
+        .from('legal_agreements')
+        .select('clauses')
+        .eq('id', 'creator_video_usage')
+        .maybeSingle();
+      if (error || !data) return null;
+      return Array.isArray(data.clauses) ? data.clauses : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Every ownership transfer this creator has been paid for, newest first.
+   * Same RLS as getCampaignUnlock (brand or creator may read the row); the
+   * campaign embed comes back null once a brand closes the campaign, since
+   * campaigns_select_published only exposes published rows to non-owners.
+   */
+  getMyUnlocks: async (creatorId) => {
+    const unlocks =
+      unwrap(
+        await supabase
+          .from('campaign_unlocks')
+          .select(
+            'id, application_id, amount_paid, razorpay_order_id, razorpay_payment_id, unlocked_at, receipt_number, campaign:campaign_id ( id, title, budget_per_winner, brand:brand_id ( name ) )',
+          )
+          .eq('creator_id', creatorId)
+          .order('unlocked_at', { ascending: false }),
+      ) || [];
+    if (!unlocks.length) return unlocks;
+
+    // When the creator accepted the usage terms, for the receipt. Deliberately
+    // a second query rather than an embed through campaign_applications: it is
+    // one detail on a receipt, and a failure here must not cost the creator
+    // the whole payout list.
+    try {
+      const accepted = unwrap(
+        await supabase
+          .from('campaign_submissions')
+          .select('application_id, agreement_accepted_at')
+          .in('application_id', unlocks.map(u => u.application_id)),
+      );
+      const byApplication = new Map(
+        (accepted || []).map(row => [row.application_id, row.agreement_accepted_at]),
+      );
+      return unlocks.map(u => ({
+        ...u,
+        agreement_accepted_at: byApplication.get(u.application_id) ?? null,
+      }));
+    } catch {
+      return unlocks;
+    }
+  },
 
   /**
    * Upload the clean original, then mark the submission 'processing'.

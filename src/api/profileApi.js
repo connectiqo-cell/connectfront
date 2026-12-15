@@ -2,6 +2,17 @@ import { decode } from 'base64-arraybuffer';
 import { supabase } from '../lib/supabase';
 import { getSupabaseErrorMessage } from '../lib/supabaseErrorHandler';
 
+// Every mentor_profiles column `anon`/`authenticated` may read. The table has
+// no blanket SELECT grant any more (bank_account, ifsc, upi_id,
+// account_holder_name and the razorpay/kyc columns are service-role only --
+// see 20261213000000_protect_mentor_payout_columns.sql), so `select('*')` or a
+// bare `.select()` now fails outright with "permission denied". Name columns.
+const MENTOR_PUBLIC_COLUMNS =
+  'id, specialization, bio, experience_years, price_per_hour, rating, total_sessions, ' +
+  'unlock_price, category, cover_image_url, location, website, linkedin_url, x_url, ' +
+  'instagram_url, youtube_url, skills, mentor_frozen, mentor_frozen_until, ' +
+  'mentor_freeze_reason, profile_completeness';
+
 export const profileApi = {
   getProfile: async (userId) => {
     try {
@@ -18,7 +29,9 @@ export const profileApi = {
     }
   },
 
-  updateProfile: async ({ userId, name, avatarUrl, username }) => {
+  // phone is write-as-normal: only reading it broadly is restricted, and a
+  // creator's own number is read back through the get_my_phone() RPC.
+  updateProfile: async ({ userId, name, avatarUrl, username, phone }) => {
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -26,9 +39,12 @@ export const profileApi = {
           ...(name && { name }),
           ...(avatarUrl && { avatar_url: avatarUrl }),
           ...(username && { username }),
+          ...(phone !== undefined && { phone: phone || null }),
         })
         .eq('id', userId)
-        .select()
+        // Explicit columns, never a bare select(): returning the whole row
+        // would pull the restricted phone column back out.
+        .select('id, name, username, avatar_url, email, role')
         .single();
 
       if (error) throw error;
@@ -42,7 +58,7 @@ export const profileApi = {
     try {
       const { data, error } = await supabase
         .from('mentor_profiles')
-        .select('id, specialization, bio, experience_years, price_per_hour, rating, total_sessions, unlock_price, category, cover_image_url, location, website, linkedin_url, x_url, instagram_url, youtube_url, skills, mentor_frozen, mentor_frozen_until, mentor_freeze_reason')
+        .select(MENTOR_PUBLIC_COLUMNS)
         .eq('id', mentorId)
         .single();
 
@@ -113,7 +129,7 @@ export const profileApi = {
       const { data, error } = await supabase
         .from('mentor_profiles')
         .upsert(updates, { onConflict: 'id' })
-        .select()
+        .select(MENTOR_PUBLIC_COLUMNS)
         .single();
 
       if (error) throw error;
@@ -260,7 +276,7 @@ export const profileApi = {
           total_sessions: 0,
           category: '',
         }, { onConflict: 'id' })
-        .select()
+        .select(MENTOR_PUBLIC_COLUMNS)
         .single();
       if (error) throw error;
       return data;
@@ -293,7 +309,7 @@ export const profileApi = {
         .from('mentor_profiles')
         .update({ category })
         .eq('id', mentorId)
-        .select()
+        .select(MENTOR_PUBLIC_COLUMNS)
         .single();
 
       if (error) throw error;

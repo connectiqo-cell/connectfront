@@ -3,17 +3,17 @@ import {
   View,
   Text,
   StyleSheet,
-  Pressable,
   Linking,
   Platform,
-  ActivityIndicator,
+  Image,
 } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import CosmicBackground from './CosmicBackground';
+import CosmicButton from './CosmicButton';
 import { useTheme, useThemedStyles } from '../hooks/useTheme';
 import { cardFill, softBorder, softFill } from '../theme/surfaceStyles';
+import { getBrandLogo } from '../utils/brandLogo';
 import { checkForceUpdate } from '../utils/forceUpdate';
 
 const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Play Store';
@@ -21,12 +21,17 @@ const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Play Store';
 /**
  * Blocks the whole app when app_config.min_<platform>_version is above this build.
  * Anything short of a reachable backend saying "too old" renders children as usual.
+ *
+ * Styling note: every size here comes from the theme's typography/spacing tokens
+ * and the shared CosmicButton, so this screen tracks the rest of the app
+ * (Welcome, Login, CompleteProfile) instead of drifting on hardcoded values.
  */
 export default function ForceUpdateGate({ children }) {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const C = theme.colors;
+  const brandLogo = getBrandLogo(isDark);
   const [gate, setGate] = React.useState(null);
   const [opening, setOpening] = React.useState(false);
   const [openFailed, setOpenFailed] = React.useState(false);
@@ -57,9 +62,14 @@ export default function ForceUpdateGate({ children }) {
       <View
         style={[
           styles.wrap,
-          { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
+          {
+            paddingTop: insets.top + theme.spacing.lg,
+            paddingBottom: insets.bottom + theme.spacing.lg,
+          },
         ]}
       >
+        <Image source={brandLogo} style={styles.logo} resizeMode="contain" />
+
         <View style={styles.card}>
           <View style={styles.iconWrap}>
             <MaterialIcons name="system-update" size={34} color={C.accent.warning} />
@@ -84,34 +94,27 @@ export default function ForceUpdateGate({ children }) {
             </View>
           ) : null}
 
-          <Pressable
+          <CosmicButton
+            label={opening ? 'Opening…' : `Update on ${STORE_NAME}`}
             onPress={openStore}
+            loading={opening}
             disabled={opening}
-            accessibilityRole="button"
-            accessibilityLabel={`Update Connectiqo on the ${STORE_NAME}`}
-            style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
-          >
-            <LinearGradient
-              colors={C.buttons.primaryGradient}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.buttonFill}
-            >
-              {opening ? (
-                <ActivityIndicator size="small" color={C.buttons.primaryText} />
-              ) : (
-                <MaterialIcons name="open-in-new" size={18} color={C.buttons.primaryText} />
-              )}
-              <Text style={styles.buttonText}>
-                {opening ? 'Opening…' : `Update on ${STORE_NAME}`}
-              </Text>
-            </LinearGradient>
-          </Pressable>
+            variant="primary"
+            icon={opening ? undefined : 'open-in-new'}
+            pill
+            pressScale
+            style={styles.button}
+          />
 
           {openFailed ? (
-            <Text style={styles.fallback} selectable>
-              Could not open the {STORE_NAME}. Visit {gate.storeUrl}
-            </Text>
+            <View style={styles.fallbackWrap}>
+              <Text style={styles.fallbackTitle}>
+                Could not open the {STORE_NAME}
+              </Text>
+              <Text style={styles.fallbackUrl} selectable>
+                {gate.storeUrl}
+              </Text>
+            </View>
           ) : (
             <Text style={styles.footnote}>
               This version can no longer connect securely.
@@ -130,9 +133,16 @@ function makeStyles(theme) {
     wrap: {
       flex: 1,
       justifyContent: 'center',
+      alignItems: 'center',
       paddingHorizontal: T.spacing.lg,
     },
+    logo: {
+      width: 72,
+      height: 72,
+      marginBottom: T.spacing.lg,
+    },
     card: {
+      alignSelf: 'stretch',
       borderRadius: T.borderRadius.xl,
       borderWidth: 1,
       borderColor: softBorder(T),
@@ -154,15 +164,14 @@ function makeStyles(theme) {
       marginBottom: T.spacing.md,
     },
     title: {
-      fontSize: 22,
-      fontWeight: '700',
+      ...T.typography.headingMd,
       color: C.text.primary,
       textAlign: 'center',
-      marginBottom: 8,
+      fontWeight: '800',
+      marginBottom: T.spacing.sm,
     },
     body: {
-      fontSize: 15,
-      lineHeight: 22,
+      ...T.typography.bodyLg,
       color: C.text.secondary,
       textAlign: 'center',
     },
@@ -182,7 +191,7 @@ function makeStyles(theme) {
       minWidth: 84,
     },
     buildLabel: {
-      fontSize: 10,
+      ...T.typography.labelSm,
       fontWeight: '700',
       letterSpacing: 0.6,
       textTransform: 'uppercase',
@@ -190,8 +199,7 @@ function makeStyles(theme) {
       marginBottom: 3,
     },
     buildValue: {
-      fontSize: 14,
-      fontWeight: '600',
+      ...T.typography.labelLg,
       color: C.text.secondary,
     },
     buildValueTarget: {
@@ -201,39 +209,32 @@ function makeStyles(theme) {
     button: {
       alignSelf: 'stretch',
       marginTop: T.spacing.lg,
-      borderRadius: T.borderRadius.round,
-      overflow: 'hidden',
-    },
-    buttonPressed: {
-      opacity: 0.88,
-      transform: [{ scale: 0.99 }],
-    },
-    buttonFill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      paddingVertical: 14,
-      paddingHorizontal: T.spacing.lg,
-    },
-    buttonText: {
-      fontSize: 15,
-      fontWeight: '700',
-      color: C.buttons.primaryText,
     },
     footnote: {
-      fontSize: 12,
-      lineHeight: 18,
+      ...T.typography.bodySm,
       color: C.text.muted,
       textAlign: 'center',
       marginTop: T.spacing.md,
     },
-    fallback: {
-      fontSize: 12,
-      lineHeight: 18,
+    fallbackWrap: {
+      alignSelf: 'stretch',
+      marginTop: T.spacing.md,
+      paddingVertical: T.spacing.md,
+      paddingHorizontal: T.spacing.md,
+      borderRadius: T.borderRadius.md,
+      backgroundColor: softFill(T),
+      alignItems: 'center',
+    },
+    fallbackTitle: {
+      ...T.typography.labelMd,
       color: C.accent.error,
       textAlign: 'center',
-      marginTop: T.spacing.md,
+      marginBottom: 2,
+    },
+    fallbackUrl: {
+      ...T.typography.bodySm,
+      color: C.text.secondary,
+      textAlign: 'center',
     },
   });
 }

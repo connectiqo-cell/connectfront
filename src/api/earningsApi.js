@@ -8,7 +8,65 @@ const toDateStr = d => {
   return `${year}-${month}-${day}`;
 };
 
+const BUYER_IN_NOTES = /by learner ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+/** The learner's id out of an earnings note, or null if it isn't there. */
+export function buyerIdFromNotes(row) {
+  return row?.notes?.match?.(BUYER_IN_NOTES)?.[1] || null;
+}
+
 export const earningsApi = {
+  /**
+   * Library sales, for the creator's transaction history.
+   *
+   * learner_unlocks is readable only by the learner who bought (RLS
+   * learners_read_own_unlocks), so the creator's side has to come from their
+   * own earnings rows instead. Restricted to 'video_subscription' on purpose:
+   * 'session' rows already arrive as bookings and 'campaign_win' rows as
+   * campaign_unlocks, and including them here would double every payout.
+   */
+  getVideoSubscriptionEarnings: async (mentorId) => {
+    try {
+      const { data, error } = await supabase
+        .from('earnings')
+        .select('id, amount, status, created_at, notes')
+        .eq('mentor_id', mentorId)
+        .eq('source', 'video_subscription')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      const rows = data || [];
+      if (!rows.length) return rows;
+
+      // The buyer is only identified inside the earnings note, because
+      // learner_unlocks is readable by the buyer alone (RLS
+      // learners_read_own_unlocks). All four writers use the same wording:
+      // "Video subscription by learner <uuid> (...)" — see
+      // supabase/functions/{razorpay-webhook,verify-video-subscription,
+      // verify-play-purchase,verify-apple-purchase}.
+      //
+      // ponytail: parsed out of free text, so a reworded note silently falls
+      // back to an unnamed buyer rather than breaking. The durable fix is an
+      // earnings.learner_id column set by those four functions and backfilled
+      // from these notes; prefer it here once it exists.
+      const buyerIds = [...new Set(rows.map(buyerIdFromNotes).filter(Boolean))];
+      if (!buyerIds.length) return rows;
+
+      const { data: buyers } = await supabase
+        .from('profiles')
+        .select('id, name')
+        .in('id', buyerIds);
+      const nameById = new Map((buyers || []).map(b => [b.id, b.name]));
+
+      return rows.map(row => ({
+        ...row,
+        buyerName: nameById.get(buyerIdFromNotes(row)) || null,
+      }));
+    } catch (error) {
+      throw new Error(getSupabaseErrorMessage(error));
+    }
+  },
+
   getEarningsByMentor: async (mentorId) => {
     try {
       const { data, error } = await supabase

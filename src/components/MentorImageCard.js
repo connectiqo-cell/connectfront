@@ -110,14 +110,15 @@ export function MentorImageCard({ mentor, onPress, style, entranceDelay }) {
         ) : null}
 
         <View style={styles.strip} pointerEvents="none">
-          {Platform.OS === 'ios' ? (
-            <View style={styles.stripBgIos} />
-          ) : (
-            <LinearGradient
-              colors={['transparent', 'rgba(3,2,12,0.65)', 'rgba(3,2,12,0.97)']}
-              style={StyleSheet.absoluteFillObject}
-            />
-          )}
+          {/* Both platforms. iOS used to get a flat rgba(3,2,12,0.94) block
+              instead, left over from when the caption sat INSIDE the gradient
+              (where iOS dropped it unless the child was width-stretched) - the
+              text is a sibling now, so the gradient renders fine, and the flat
+              block only ever read as a hard black bar across the photo. */}
+          <LinearGradient
+            colors={['transparent', 'rgba(3,2,12,0.65)', 'rgba(3,2,12,0.97)']}
+            style={StyleSheet.absoluteFillObject}
+          />
           <View style={[styles.stripContent, iosGradientTextBlock]}>
             <Text style={styles.name} numberOfLines={2} ellipsizeMode="tail">
               {name}
@@ -219,13 +220,11 @@ function createThemedStyles(theme) {
       left: 0,
       right: 0,
       paddingHorizontal: T.spacing.sm,
-      paddingTop: Platform.OS === 'ios' ? T.spacing.xl : T.spacing.xxl,
+      // The fade needs room to be a fade: same on both, or iOS gets a
+      // visibly abrupt edge where the gradient starts.
+      paddingTop: T.spacing.xxl,
       paddingBottom: Platform.OS === 'ios' ? T.spacing.sm + 2 : T.spacing.sm,
       overflow: 'hidden',
-    },
-    stripBgIos: {
-      ...StyleSheet.absoluteFillObject,
-      backgroundColor: 'rgba(3,2,12,0.94)',
     },
     stripContent: {
       width: '100%',

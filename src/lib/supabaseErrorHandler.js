@@ -47,9 +47,21 @@ export const getSupabaseErrorMessage = (error) => {
   }
 
   // Database errors
+  // Unique-constraint violation. Postgres only names the index, so without a
+  // case per index the user gets "This record already exists" and no idea
+  // which field to change.
   if (code === '23505') {
     if (message.includes('user_reports') || message.includes('report')) {
       return 'You already have an open report for this item.';
+    }
+    if (message.includes('phone')) {
+      return 'This phone number is already linked to another account. Use a different number, or log in to that account instead.';
+    }
+    if (message.includes('username')) {
+      return 'That username is already taken. Please choose another.';
+    }
+    if (message.includes('email')) {
+      return 'This email is already registered. Try signing in instead.';
     }
     return 'This record already exists.';
   }

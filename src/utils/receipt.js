@@ -8,6 +8,12 @@ const MARGIN = 40;
 const BRAND = 'Connectiqo';
 const BRAND_SITE = 'app.connectiqo.com';
 const AMOUNT_RIGHT = PAGE_W - MARGIN;
+// Last baseline before the footer band (PAGE_H - 70) that still clears it.
+const MAX_Y = PAGE_H - 92;
+const TERM_SIZE = 8.5;
+const TERM_LEAD = 11.5;
+const TERM_GAP = 6;
+const TERM_INDENT = 22;
 
 const INK = [0.09, 0.09, 0.13];
 const MUTED = [0.42, 0.42, 0.50];
@@ -43,6 +49,32 @@ function textWidth(text, size, bold) {
   return String(text).length * size * avg;
 }
 
+/**
+ * Greedy word wrap against the same advance estimate used for right-aligning,
+ * so a long clause can flow over several lines (and pages).
+ * ponytail: estimated widths, not real Helvetica metrics - a line can run a
+ * few points long. Embed a font with real widths if that ever shows.
+ */
+function wrapText(text, size, bold, maxWidth) {
+  const lines = [];
+  let line = '';
+  String(text)
+    .split(/[\s]+/)
+    .filter(Boolean)
+    .forEach(word => {
+      const next = line ? `${line} ${word}` : word;
+      // A word wider than the column has nowhere to break, so it stays long.
+      if (line && textWidth(next, size, bold) > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    });
+  if (line) lines.push(line);
+  return lines.length ? lines : [''];
+}
+
 function ops(items) {
   return items
     .map(it => {
@@ -66,13 +98,26 @@ function ops(items) {
     .join('\n');
 }
 
-function assemble(content) {
+function assemble(contents) {
+  const n = contents.length;
+  // 1 catalog, 2 pages node, then n page objects, n content streams, 2 fonts.
+  const pageIds = contents.map((_, i) => 3 + i);
+  const contentIds = contents.map((_, i) => 3 + n + i);
+  const fontRegular = 3 + n * 2;
+  const fontBold = fontRegular + 1;
+
   const objects = [
     '<</Type/Catalog/Pages 2 0 R>>',
-    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
-    `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PAGE_W} ${PAGE_H}]` +
-      '/Resources<</Font<</F1 5 0 R/F2 6 0 R>>>>/Contents 4 0 R>>',
-    `<</Length ${content.length}>>\nstream\n${content}\nendstream`,
+    `<</Type/Pages/Kids[${pageIds.map(id => `${id} 0 R`).join(' ')}]/Count ${n}>>`,
+    ...pageIds.map(
+      (_, i) =>
+        `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PAGE_W} ${PAGE_H}]` +
+        `/Resources<</Font<</F1 ${fontRegular} 0 R/F2 ${fontBold} 0 R>>>>` +
+        `/Contents ${contentIds[i]} 0 R>>`,
+    ),
+    ...contents.map(
+      content => `<</Length ${content.length}>>\nstream\n${content}\nendstream`,
+    ),
     '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>',
     '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>',
   ];
@@ -94,11 +139,13 @@ function assemble(content) {
 }
 
 /**
- * Build a single-page A4 receipt PDF as an ASCII string.
+ * Build an A4 receipt PDF as an ASCII string: one page, plus however many
+ * pages `terms` flows onto.
  * @param {{number:string, date:string, status:string, billedToLabel?:string,
  *   billedTo:string, counterpartyLabel?:string, counterparty?:string,
  *   lines:{label:string, amount:number}[], total:number, totalLabel?:string,
- *   reference?:{label:string, value:string}[], note?:string}} receipt
+ *   reference?:{label:string, value:string}[], note?:string,
+ *   terms?:string[]}} receipt
  */
 export function buildReceiptPdf(receipt) {
   const contentW = PAGE_W - MARGIN * 2;
@@ -179,7 +226,62 @@ export function buildReceiptPdf(receipt) {
     });
   }
 
-  draw.push(
+  // Terms flow: `page` is whatever sheet we are filling, `pages` the finished
+  // ones. A continuation sheet gets its own slim masthead so a loose page
+  // still identifies itself.
+  const pages = [];
+  let page = draw;
+  const continuePage = () => {
+    pages.push(page);
+    page = [
+      { rect: true, x: 0, y: 0, w: PAGE_W, h: 4, color: ACCENT },
+      { text: BRAND, x: MARGIN, y: 44, size: 13, bold: true, color: ACCENT },
+      {
+        text: `Receipt ${receipt.number} - continued`,
+        x: AMOUNT_RIGHT,
+        y: 44,
+        size: 9,
+        color: MUTED,
+        align: 'right',
+      },
+      { rule: true, x: MARGIN, x2: PAGE_W - MARGIN, y: 56, color: LINE, width: 0.7 },
+    ];
+    return 84;
+  };
+
+  if ((receipt.terms || []).length) {
+    // Never leave the heading stranded at the foot of a page.
+    if (y > MAX_Y - TERM_LEAD * 3) y = continuePage();
+
+    page.push(
+      { text: 'Agreed terms', x: MARGIN, y, size: 9, bold: true, color: MUTED },
+      { rule: true, x: MARGIN, x2: PAGE_W - MARGIN, y: y + 7, color: LINE, width: 0.7 },
+    );
+    y += 26;
+
+    receipt.terms.forEach((term, index) => {
+      // Hanging indent: the number sits in the gutter, the clause body is a
+      // single justified-looking column beside it.
+      wrapText(term, TERM_SIZE, false, contentW - TERM_INDENT).forEach((line, lineIndex) => {
+        if (y > MAX_Y) y = continuePage();
+        if (lineIndex === 0) {
+          page.push({
+            text: `${index + 1}.`,
+            x: MARGIN,
+            y,
+            size: TERM_SIZE,
+            bold: true,
+            color: ACCENT,
+          });
+        }
+        page.push({ text: line, x: MARGIN + TERM_INDENT, y, size: TERM_SIZE, color: [0.2, 0.2, 0.28] });
+        y += TERM_LEAD;
+      });
+      y += TERM_GAP;
+    });
+  }
+
+  page.push(
     { rect: true, x: 0, y: PAGE_H - 70, w: PAGE_W, h: 70, color: [0.97, 0.96, 0.99] },
     { rule: true, x: 0, x2: PAGE_W, y: PAGE_H - 70, color: [0.86, 0.82, 0.96], width: 1.2 },
     {
@@ -192,8 +294,22 @@ export function buildReceiptPdf(receipt) {
     { text: `${BRAND}  |  ${BRAND_SITE}`, x: MARGIN, y: PAGE_H - 26, size: 8.5, bold: true, color: ACCENT },
     { text: 'Thank you for using Connectiqo', x: AMOUNT_RIGHT, y: PAGE_H - 26, size: 8.5, color: MUTED, align: 'right' },
   );
+  pages.push(page);
 
-  return assemble(ops(draw));
+  if (pages.length > 1) {
+    pages.forEach((sheet, index) => {
+      sheet.push({
+        text: `Page ${index + 1} of ${pages.length}`,
+        x: AMOUNT_RIGHT,
+        y: PAGE_H - 10,
+        size: 7.5,
+        color: MUTED,
+        align: 'right',
+      });
+    });
+  }
+
+  return assemble(pages.map(sheet => ops(sheet)));
 }
 
 function safeFileName(number) {

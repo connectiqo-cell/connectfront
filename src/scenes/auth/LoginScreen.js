@@ -14,9 +14,12 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import Toast from 'react-native-simple-toast';
 import CosmicBackground from '../../components/CosmicBackground';
 import CosmicButton from '../../components/CosmicButton';
+import GoogleAuthButton from '../../components/GoogleAuthButton';
+import { GOOGLE_SIGN_IN_AVAILABLE } from '../../utils/googleAuth';
 import { useTheme, useThemedStyles } from '../../hooks/useTheme';
 import { createAuthFormStyles } from '../../utils/authFormStyles';
 import { authApi } from '../../api/authApi';
+import { useGoogleAuth } from '../../hooks/useGoogleAuth';
 import { SCREEN_NAMES } from '../../navigators/screenNames';
 import { getBrandLogo } from '../../utils/brandLogo';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/legal';
@@ -34,6 +37,8 @@ export default function LoginScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const { googleBusy, startGoogleAuth } = useGoogleAuth(setLoginError);
+  const busy = loading || googleBusy;
 
   const handleEmailChange = (text) => {
     setEmail(text);
@@ -160,10 +165,27 @@ export default function LoginScreen({ navigation }) {
               label={loading ? 'Signing in…' : 'Sign In'}
               variant="nebula"
               onPress={handleLogin}
-              disabled={loading}
+              disabled={busy}
               loading={loading}
               style={styles.loginBtn}
             />
+
+            {GOOGLE_SIGN_IN_AVAILABLE ? (
+              <>
+                <View style={styles.orRow}>
+                  <View style={styles.orLine} />
+                  <Text style={styles.orText}>or</Text>
+                  <View style={styles.orLine} />
+                </View>
+
+                <GoogleAuthButton
+                  onPress={startGoogleAuth}
+                  loading={googleBusy}
+                  disabled={busy}
+                  style={styles.googleBtn}
+                />
+              </>
+            ) : null}
 
             <Text style={styles.termsText}>
               By signing in you agree to our{' '}
@@ -296,6 +318,28 @@ function createThemedStyles(theme) {
     },
     loginBtn: {
       marginTop: T.spacing.lg,
+      ...form.fullWidthButton,
+    },
+    orRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: T.spacing.md,
+      marginTop: T.spacing.lg,
+      marginBottom: T.spacing.sm,
+    },
+    orLine: {
+      flex: 1,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: C.border.light,
+    },
+    orText: {
+      ...T.typography.bodyXs,
+      color: C.text.muted,
+      textTransform: 'uppercase',
+      letterSpacing: 1,
+    },
+    googleBtn: {
+      marginTop: T.spacing.sm,
       ...form.fullWidthButton,
     },
     footer: {

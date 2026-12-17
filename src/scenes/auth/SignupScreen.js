@@ -333,7 +333,19 @@ export default function SignupScreen({ navigation }) {
                 underlineColorAndroid="transparent"
               />
             </View>
-            {errors.phone ? <Text style={styles.errorText}>{errors.phone}</Text> : null}
+            {errors.phone ? (
+              <Text style={styles.errorText}>{errors.phone}</Text>
+            ) : (
+              /* Why a required field asks for a phone number. App Review
+                 Guideline 5.1.1 expects required personal data to be visibly
+                 tied to core functionality, and an unexplained mandatory phone
+                 field is the version of this that gets questioned. */
+              <Text style={styles.phoneHint}>
+                Private — never shown on your profile. We use it to secure your
+                account, reach you about your sessions and payouts, and let you
+                know about new collaboration opportunities.
+              </Text>
+            )}
 
             <View style={[styles.inputWrapper, errors.password && styles.inputError]}>
               <View style={styles.inputIconSlot}>
@@ -611,6 +623,15 @@ function createThemedStyles(theme) {
     appleBtn: {
       marginTop: T.spacing.sm,
       ...form.fullWidthButton,
+    },
+    phoneHint: {
+      ...T.typography.bodyXs,
+      color: C.text.muted,
+      lineHeight: 15,
+      marginTop: -T.spacing.sm,
+      marginBottom: T.spacing.md,
+      marginLeft: T.spacing.sm,
+      marginRight: T.spacing.sm,
     },
     footer: {
       flexDirection: 'row',

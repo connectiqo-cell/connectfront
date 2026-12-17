@@ -215,9 +215,9 @@ export default function CompleteProfileScreen() {
                     style={styles.reasonIcon}
                   />
                   <Text style={styles.reasonText}>
-                    Private to you. We use it to secure your account and to reach
-                    you about your sessions and payouts — it is never shown on
-                    your profile.
+                    Private — never shown on your profile. We use it to secure
+                    your account, reach you about your sessions and payouts, and
+                    let you know about new collaboration opportunities.
                   </Text>
                 </View>
               ) : (

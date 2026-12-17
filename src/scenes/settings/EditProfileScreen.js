@@ -1453,7 +1453,7 @@ export default function EditProfileScreen({ navigation }) {
                 setPhoneErrorText('');
               }}
               placeholder="+91 98765 43210"
-              hint={phoneErrorText || 'Required. Private — never shown on your profile. Used for account security, session and payout contact, and new collaboration opportunities.'}
+              hint={phoneErrorText || 'Required for bookings, payouts and account security, and for collaboration alerts. Never shown on your profile, and never shared or used for advertising.'}
               error={!!phoneErrorText}
               keyboardType="phone-pad"
               maxLength={ANY_PHONE_MAX_LENGTH}

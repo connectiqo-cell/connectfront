@@ -341,9 +341,10 @@ export default function SignupScreen({ navigation }) {
                  tied to core functionality, and an unexplained mandatory phone
                  field is the version of this that gets questioned. */
               <Text style={styles.phoneHint}>
-                Private — never shown on your profile. We use it to secure your
-                account, reach you about your sessions and payouts, and let you
-                know about new collaboration opportunities.
+                Used to secure your account and to reach you about bookings,
+                sessions and payouts, and to alert you to new collaboration
+                opportunities. Never shown on your profile, and never shared or
+                used for advertising.
               </Text>
             )}
 

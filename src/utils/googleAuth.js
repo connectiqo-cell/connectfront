@@ -59,7 +59,8 @@ export const GOOGLE_WEB_CLIENT_ID =
  * Not a secret; it ships inside every build. The client_secret.json Google
  * offers for download belongs to a *web* client and has no place in the app.
  */
-export const GOOGLE_IOS_CLIENT_ID = '';
+export const GOOGLE_IOS_CLIENT_ID =
+  '191149851689-ni5fs8h728e09fis3o089ihjrom9esok.apps.googleusercontent.com';
 
 /**
  * Whether to offer the button at all. Android is always ready (Play Services

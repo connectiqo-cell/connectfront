@@ -26,6 +26,18 @@
 				<string>connectiqo</string>
 			</array>
 		</dict>
+		<!-- Google Sign-In hands its result back through the reversed iOS
+		     client id. Without this scheme the account sheet opens and never
+		     returns. Must stay in step with GOOGLE_IOS_CLIENT_ID in
+		     src/utils/googleAuth.js. -->
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.connectiqo.app.googlesignin</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.191149851689-ni5fs8h728e09fis3o089ihjrom9esok</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>

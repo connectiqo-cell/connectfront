@@ -153,3 +153,29 @@ describe('availability gate', () => {
     expect(mod.GOOGLE_SIGN_IN_AVAILABLE).toBe(Boolean(mod.GOOGLE_IOS_CLIENT_ID));
   });
 });
+
+// The iOS SDK returns its result through the reversed client id's URL scheme.
+// If the id changes and Info.plist does not, the account sheet opens and never
+// comes back — with nothing failing at build time to warn you.
+describe('iOS URL scheme matches the iOS client id', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const plist = fs.readFileSync(
+    path.join(__dirname, '..', '..', '..', 'ios', 'MyApp', 'Info.plist'),
+    'utf8',
+  );
+
+  it('registers the reversed client id, and keeps the deep-link scheme', () => {
+    const { GOOGLE_IOS_CLIENT_ID } = require('../googleAuth');
+    // Nothing to check until the iOS client exists.
+    if (!GOOGLE_IOS_CLIENT_ID) return;
+
+    const reversed =
+      'com.googleusercontent.apps.' +
+      GOOGLE_IOS_CLIENT_ID.replace('.apps.googleusercontent.com', '');
+
+    expect(plist).toContain(`<string>${reversed}</string>`);
+    // The app's own deep links must survive alongside it.
+    expect(plist).toContain('<string>connectiqo</string>');
+  });
+});

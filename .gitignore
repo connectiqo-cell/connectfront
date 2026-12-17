@@ -70,3 +70,10 @@ replay_pid*.log
 *.stackdump
 build_attempt_log.txt
 build_debug_log.txt
+
+# Apple private keys (.p8) — Sign in with Apple, APNs, App Store Connect.
+# Never committed: a leaked .p8 lets anyone mint tokens as this team until it
+# is revoked. The value belongs in a Supabase edge-function secret
+# (SIWA_PRIVATE_KEY), not in the repository.
+*.p8
+docs/AuthKey_*

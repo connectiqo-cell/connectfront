@@ -23,6 +23,7 @@ import { authApi } from '../../api/authApi';
 import { profileApi } from '../../api/profileApi';
 import { getBrandLogo } from '../../utils/brandLogo';
 import { googleDisplayName } from '../../utils/googleAuth';
+import { appleDisplayName } from '../../utils/appleAuth';
 import { ANY_PHONE_MAX_LENGTH, anyPhoneError, sanitizeAnyPhoneInput } from '../../utils/phone';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/legal';
 
@@ -59,7 +60,13 @@ export default function CompleteProfileScreen() {
   // The row exists and is complete apart from the number, so only ask for it.
   const phoneOnly = Boolean(profile?.id);
 
-  const [name, setName] = useState(profile?.name || googleDisplayName(account));
+  // Apple only sends a name on the very first authorization, and never for a
+  // user who chose "Hide My Email" — appleDisplayName declines to prefill the
+  // relay's random local part, where Google's falls back to the email.
+  const isApple = account?.app_metadata?.provider === 'apple';
+  const [name, setName] = useState(
+    profile?.name || (isApple ? appleDisplayName(account) : googleDisplayName(account)),
+  );
   const [phone, setPhone] = useState('');
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);

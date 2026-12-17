@@ -23,6 +23,7 @@ jest.mock('../../lib/supabase', () => ({
   },
 }));
 jest.mock('../../utils/googleAuth', () => ({ signInWithGoogle: jest.fn() }));
+jest.mock('../../utils/appleAuth', () => ({ signInWithApple: jest.fn() }));
 
 import { authApi } from '../authApi';
 

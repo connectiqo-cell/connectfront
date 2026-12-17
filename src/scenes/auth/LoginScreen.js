@@ -20,6 +20,9 @@ import { useTheme, useThemedStyles } from '../../hooks/useTheme';
 import { createAuthFormStyles } from '../../utils/authFormStyles';
 import { authApi } from '../../api/authApi';
 import { useGoogleAuth } from '../../hooks/useGoogleAuth';
+import { useAppleAuth } from '../../hooks/useAppleAuth';
+import AppleAuthButton from '../../components/AppleAuthButton';
+import { APPLE_SIGN_IN_AVAILABLE } from '../../utils/appleAuth';
 import { SCREEN_NAMES } from '../../navigators/screenNames';
 import { getBrandLogo } from '../../utils/brandLogo';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/legal';
@@ -38,7 +41,8 @@ export default function LoginScreen({ navigation }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const { googleBusy, startGoogleAuth } = useGoogleAuth(setLoginError);
-  const busy = loading || googleBusy;
+  const { appleBusy, startAppleAuth } = useAppleAuth(setLoginError);
+  const busy = loading || googleBusy || appleBusy;
 
   const handleEmailChange = (text) => {
     setEmail(text);
@@ -170,7 +174,7 @@ export default function LoginScreen({ navigation }) {
               style={styles.loginBtn}
             />
 
-            {GOOGLE_SIGN_IN_AVAILABLE ? (
+            {GOOGLE_SIGN_IN_AVAILABLE || APPLE_SIGN_IN_AVAILABLE ? (
               <>
                 <View style={styles.orRow}>
                   <View style={styles.orLine} />
@@ -178,12 +182,25 @@ export default function LoginScreen({ navigation }) {
                   <View style={styles.orLine} />
                 </View>
 
-                <GoogleAuthButton
-                  onPress={startGoogleAuth}
-                  loading={googleBusy}
-                  disabled={busy}
-                  style={styles.googleBtn}
-                />
+                {GOOGLE_SIGN_IN_AVAILABLE ? (
+                  <GoogleAuthButton
+                    onPress={startGoogleAuth}
+                    loading={googleBusy}
+                    disabled={busy}
+                    style={styles.googleBtn}
+                  />
+                ) : null}
+
+                {/* Required by App Store Review Guideline 4.8 wherever a
+                    third-party login sets up the account — iOS only. */}
+                {APPLE_SIGN_IN_AVAILABLE ? (
+                  <AppleAuthButton
+                    onPress={startAppleAuth}
+                    loading={appleBusy}
+                    disabled={busy}
+                    style={styles.appleBtn}
+                  />
+                ) : null}
               </>
             ) : null}
 
@@ -339,6 +356,10 @@ function createThemedStyles(theme) {
       letterSpacing: 1,
     },
     googleBtn: {
+      marginTop: T.spacing.sm,
+      ...form.fullWidthButton,
+    },
+    appleBtn: {
       marginTop: T.spacing.sm,
       ...form.fullWidthButton,
     },

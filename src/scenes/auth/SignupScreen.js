@@ -21,6 +21,9 @@ import { useTheme, useThemedStyles } from '../../hooks/useTheme';
 import { createAuthFormStyles } from '../../utils/authFormStyles';
 import { authApi } from '../../api/authApi';
 import { useGoogleAuth } from '../../hooks/useGoogleAuth';
+import { useAppleAuth } from '../../hooks/useAppleAuth';
+import AppleAuthButton from '../../components/AppleAuthButton';
+import { APPLE_SIGN_IN_AVAILABLE } from '../../utils/appleAuth';
 import { profileApi } from '../../api/profileApi';
 import { getBrandLogo } from '../../utils/brandLogo';
 import { ANY_PHONE_MAX_LENGTH, anyPhoneError, sanitizeAnyPhoneInput } from '../../utils/phone';
@@ -73,8 +76,10 @@ export default function SignupScreen({ navigation }) {
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const { googleBusy, startGoogleAuth } = useGoogleAuth(useCallback(m => Toast.show(m), []));
-  const busy = loading || googleBusy;
+  const reportSocialError = useCallback(m => Toast.show(m), []);
+  const { googleBusy, startGoogleAuth } = useGoogleAuth(reportSocialError);
+  const { appleBusy, startAppleAuth } = useAppleAuth(reportSocialError);
+  const busy = loading || googleBusy || appleBusy;
 
   // Set once signUp() comes back with no session — i.e. email confirmation is
   // required (same flow as the web portal). If confirmation is disabled,
@@ -440,7 +445,7 @@ export default function SignupScreen({ navigation }) {
               style={styles.signupBtn}
             />
 
-            {GOOGLE_SIGN_IN_AVAILABLE ? (
+            {GOOGLE_SIGN_IN_AVAILABLE || APPLE_SIGN_IN_AVAILABLE ? (
               <>
                 <View style={styles.orRow}>
                   <View style={styles.orLine} />
@@ -448,14 +453,27 @@ export default function SignupScreen({ navigation }) {
                   <View style={styles.orLine} />
                 </View>
 
-                {/* Google supplies the name and email, so this skips the form —
-                    the phone number is collected on CompleteProfile instead. */}
-                <GoogleAuthButton
-                  onPress={startGoogleAuth}
-                  loading={googleBusy}
-                  disabled={busy}
-                  style={styles.googleBtn}
-                />
+                {/* Both providers supply the name and email, so these skip the
+                    form — the phone number is collected on CompleteProfile. */}
+                {GOOGLE_SIGN_IN_AVAILABLE ? (
+                  <GoogleAuthButton
+                    onPress={startGoogleAuth}
+                    loading={googleBusy}
+                    disabled={busy}
+                    style={styles.googleBtn}
+                  />
+                ) : null}
+
+                {/* Required by App Store Review Guideline 4.8 wherever a
+                    third-party login sets up the account — iOS only. */}
+                {APPLE_SIGN_IN_AVAILABLE ? (
+                  <AppleAuthButton
+                    onPress={startAppleAuth}
+                    loading={appleBusy}
+                    disabled={busy}
+                    style={styles.appleBtn}
+                  />
+                ) : null}
               </>
             ) : null}
           </View>
@@ -587,6 +605,10 @@ function createThemedStyles(theme) {
       letterSpacing: 1,
     },
     googleBtn: {
+      marginTop: T.spacing.sm,
+      ...form.fullWidthButton,
+    },
+    appleBtn: {
       marginTop: T.spacing.sm,
       ...form.fullWidthButton,
     },

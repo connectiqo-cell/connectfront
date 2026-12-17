@@ -2,6 +2,7 @@
 import { supabase } from '../lib/supabase';
 import { getSupabaseErrorMessage } from '../lib/supabaseErrorHandler';
 import { signInWithGoogle } from '../utils/googleAuth';
+import { signInWithApple } from '../utils/appleAuth';
 
 /** Shown when Google hands us an email that already has an account elsewhere. */
 export const EMAIL_TAKEN_MESSAGE =
@@ -93,6 +94,14 @@ export const authApi = {
   signInWithGoogle: async () => {
     try {
       return await signInWithGoogle();
+    } catch (error) {
+      throw new Error(getSupabaseErrorMessage(error));
+    }
+  },
+
+  signInWithApple: async () => {
+    try {
+      return await signInWithApple();
     } catch (error) {
       throw new Error(getSupabaseErrorMessage(error));
     }

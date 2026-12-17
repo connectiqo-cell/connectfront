@@ -6,6 +6,7 @@
 const mockPerformRequest = jest.fn();
 const mockSignInWithIdToken = jest.fn();
 const mockUpdateUser = jest.fn();
+const mockInvoke = jest.fn();
 
 jest.mock('@invertase/react-native-apple-authentication', () => ({
   __esModule: true,
@@ -24,12 +25,18 @@ jest.mock('../../lib/supabase', () => ({
       signInWithIdToken: (...args) => mockSignInWithIdToken(...args),
       updateUser: (...args) => mockUpdateUser(...args),
     },
+    functions: { invoke: (...args) => mockInvoke(...args) },
   },
 }));
 
 jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 
-const { signInWithApple, appleDisplayName, APPLE_SIGN_IN_AVAILABLE } = require('../appleAuth');
+const {
+  signInWithApple,
+  appleDisplayName,
+  revokeAppleAccess,
+  APPLE_SIGN_IN_AVAILABLE,
+} = require('../appleAuth');
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -140,5 +147,56 @@ describe('appleDisplayName', () => {
 describe('APPLE_SIGN_IN_AVAILABLE', () => {
   it('is on for a supported iOS device', () => {
     expect(APPLE_SIGN_IN_AVAILABLE).toBe(true);
+  });
+});
+
+/**
+ * Guideline 5.1.1(v). The rule that matters more than success: a failure here
+ * must never stop an account deletion — Apple requires the deletion to be
+ * honoured even when no token can be obtained.
+ */
+describe('revokeAppleAccess', () => {
+  it('sends a fresh authorization code to the edge function', async () => {
+    mockPerformRequest.mockResolvedValue({ authorizationCode: 'code-123' });
+    mockInvoke.mockResolvedValue({ data: { revoked: true }, error: null });
+
+    await expect(revokeAppleAccess()).resolves.toBe(true);
+    expect(mockInvoke).toHaveBeenCalledWith('apple-revoke', {
+      body: { authorizationCode: 'code-123' },
+    });
+  });
+
+  it('asks for no scopes — this is a revocation, not a sign-in', async () => {
+    mockPerformRequest.mockResolvedValue({ authorizationCode: 'c' });
+    mockInvoke.mockResolvedValue({ data: { revoked: true }, error: null });
+
+    await revokeAppleAccess();
+
+    expect(mockPerformRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ requestedScopes: [] }),
+    );
+  });
+
+  it('returns false, never throws, when the user dismisses the sheet', async () => {
+    mockPerformRequest.mockRejectedValue({ code: '1001' });
+    await expect(revokeAppleAccess()).resolves.toBe(false);
+  });
+
+  it('returns false, never throws, when the edge function fails', async () => {
+    mockPerformRequest.mockResolvedValue({ authorizationCode: 'c' });
+    mockInvoke.mockResolvedValue({ data: null, error: new Error('502') });
+    await expect(revokeAppleAccess()).resolves.toBe(false);
+  });
+
+  it('returns false when Apple gives no authorization code', async () => {
+    mockPerformRequest.mockResolvedValue({ authorizationCode: null });
+    await expect(revokeAppleAccess()).resolves.toBe(false);
+    expect(mockInvoke).not.toHaveBeenCalled();
+  });
+
+  it('returns false when the function reports it did not revoke', async () => {
+    mockPerformRequest.mockResolvedValue({ authorizationCode: 'c' });
+    mockInvoke.mockResolvedValue({ data: { revoked: false }, error: null });
+    await expect(revokeAppleAccess()).resolves.toBe(false);
   });
 });

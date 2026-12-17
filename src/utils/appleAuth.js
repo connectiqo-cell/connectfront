@@ -106,3 +106,39 @@ export function appleDisplayName(user) {
   if (email.endsWith('@privaterelay.appleid.com')) return '';
   return email.split('@')[0];
 }
+
+/**
+ * Revokes the user's Sign in with Apple grant, for account deletion.
+ *
+ * Guideline 5.1.1(v) is not satisfied by deleting our own rows: Apple's grant
+ * has to be revoked too (TN3194). Revocation needs an authorization code, and
+ * those expire in minutes, so rather than storing one we ask Apple for a fresh
+ * one at deletion time — nothing Apple issues is ever persisted.
+ *
+ * Best effort by design. Apple is explicit that a deletion request must be
+ * honoured even when no token is available, so every failure here resolves
+ * false and the caller deletes anyway. Never let this block a deletion.
+ *
+ * @returns {Promise<boolean>} true only when Apple confirmed the revocation
+ */
+export async function revokeAppleAccess() {
+  if (!APPLE_SIGN_IN_AVAILABLE) return false;
+  try {
+    const response = await appleAuth.performRequest({
+      requestedOperation: AppleAuthRequestOperation.LOGIN,
+      requestedScopes: [],
+    });
+    const authorizationCode = response?.authorizationCode;
+    if (!authorizationCode) return false;
+
+    const { data, error } = await supabase.functions.invoke('apple-revoke', {
+      body: { authorizationCode },
+    });
+    if (error) throw error;
+    return Boolean(data?.revoked);
+  } catch (error) {
+    // Includes the user dismissing the sheet. Deletion still proceeds.
+    console.warn('Apple revoke skipped:', error?.message || error);
+    return false;
+  }
+}

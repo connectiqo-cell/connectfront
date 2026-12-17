@@ -33,6 +33,7 @@ import { supabase } from '../../lib/supabase';
 import { MENTOR_CATEGORIES } from '../../constants/mentorCategories';
 import { fetchActiveCategoryNames } from '../../api/contentApi';
 import { ANY_PHONE_MAX_LENGTH, anyPhoneError, sanitizeAnyPhoneInput } from '../../utils/phone';
+import { revokeAppleAccess } from '../../utils/appleAuth';
 import { computeProfileCompleteness } from '../../utils/profileCompleteness';
 import {
   formatSelectedCategoriesLabel,
@@ -1156,6 +1157,14 @@ export default function EditProfileScreen({ navigation }) {
                   onPress: async () => {
                     try {
                       setLoading(true);
+                      // Guideline 5.1.1(v): an account that signed in with
+                      // Apple must have its Apple grant revoked, not just its
+                      // rows deleted. Best effort — revokeAppleAccess never
+                      // throws, and Apple requires the deletion to go ahead
+                      // even when no token can be obtained.
+                      if (user?.app_metadata?.provider === 'apple') {
+                        await revokeAppleAccess();
+                      }
                       await supabase.rpc('delete_user');
                       // Auth user is now deleted — use scope:'local' so we only
                       // clear the local token without making a server round-trip
@@ -1176,7 +1185,7 @@ export default function EditProfileScreen({ navigation }) {
         },
       ],
     );
-  }, [profile?.email, navigation]);
+  }, [profile?.email, navigation, user]);
 
   const handleSave = async () => {
     Keyboard.dismiss();
